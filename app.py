@@ -18,8 +18,26 @@ MAX_UPLOAD_MB = 5
 
 st.set_page_config(
     page_title="Navi - Asistente multimodal",
-    page_icon="🎮",
+    page_icon="\U0001F3AE",
     layout="wide",
+)
+
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.15rem;
+    }
+    section[data-testid="stSidebar"] > div:first-child,
+    div[data-testid="stSidebarUserContent"] {
+        padding-top: 1rem;
+    }
+    h1 {
+        margin-top: 0.25rem;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 
@@ -102,7 +120,7 @@ inicializar_estado()
 
 with st.sidebar:
     st.header("Navi")
-    st.caption("Asistente multimodal para tienda de videojuegos")
+    st.caption("Asistente virtual multimodal para tienda de videojuegos")
     if st.button("Verificar API"):
         try:
             health = api_session().get(f"{API_URL}/health", timeout=4).json()
@@ -124,15 +142,18 @@ with st.sidebar:
         st.session_state.uploader_key += 1
         st.rerun()
     st.warning(
-        "Navi es un prototipo educativo. No cargues imagenes con datos personales, "
-        "rostros, documentos o menores. La confianza del modelo no es certeza."
+        "Navi es un prototipo educativo y puede equivocarse. No cargues imagenes con datos "
+        "personales, rostros, documentos o menores. La confianza del modelo no es certeza: "
+        "verifica precio y stock con la tienda antes de comprar. Si el resultado es dudoso, "
+        "consulta a una persona."
     )
 
 st.title("🎮 Navi - asistente multimodal")
 st.caption("Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
-    "o identificar un producto en una foto. Escribe tu pregunta y, si quieres, adjunta una imagen."
+    "o identificar un producto en una foto.\n\n"
+    "Escribe tu pregunta y, si quieres, adjunta una imagen."
 )
 
 tab_agente, tab_sistema = st.tabs(["Agente", "Sistema"])
@@ -144,11 +165,13 @@ with tab_agente:
             placeholder="Ej. Cuanto cuesta este producto?",
             label_visibility="collapsed",
         )
-        archivo = st.file_uploader(
-            "Adjuntar imagen (JPG, JPEG o PNG, max. 5 MB)",
-            type=["jpg", "jpeg", "png"],
-            key=f"uploader_{st.session_state.uploader_key}",
-        )
+        with st.expander("📎 Adjuntar imagen (opcional)", expanded=False):
+            archivo = st.file_uploader(
+                "JPG, JPEG o PNG (max. 5 MB)",
+                type=["jpg", "jpeg", "png"],
+                key=f"uploader_{st.session_state.uploader_key}",
+                label_visibility="collapsed",
+            )
         enviar = st.form_submit_button("Enviar al agente", type="primary")
 
     if enviar:
