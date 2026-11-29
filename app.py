@@ -14,10 +14,11 @@ except Exception:
     API_URL_SECRET = ""
 
 API_URL = os.getenv("API_URL", API_URL_SECRET or "http://localhost:5000").rstrip("/")
+MAX_UPLOAD_MB = 5
 
 st.set_page_config(
     page_title="Navi - Asistente multimodal",
-    page_icon="N",
+    page_icon="🎮",
     layout="wide",
 )
 
@@ -33,6 +34,7 @@ def inicializar_estado():
         "memoria": {},
         "ultima_respuesta": None,
         "api_ok": None,
+        "uploader_key": 0,
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -80,6 +82,22 @@ def mostrar_resultado(resultado: dict):
     )
 
 
+def pintar_resultado(resultado: dict):
+    st.markdown(resultado.get("respuesta", ""))
+    st.markdown(
+        f"**Intencion:** `{resultado.get('intencion', '-')}`  \n"
+        f"**Producto:** `{resultado.get('producto') or '-'}`"
+    )
+    st.caption(
+        f"Confianza texto: {resultado.get('confianza_texto', 0):.0%} | "
+        f"Confianza imagen: {resultado.get('confianza_visual', 0):.0%} | "
+        f"Fuente: {resultado.get('fuente_producto', '-')}"
+    )
+    with st.expander("Trazabilidad del agente"):
+        for paso in resultado.get("trace", []):
+            st.write(f"**{paso.get('paso')}:** {paso.get('detalle')}")
+
+
 inicializar_estado()
 
 with st.sidebar:
@@ -98,85 +116,75 @@ with st.sidebar:
     elif st.session_state.api_ok is False:
         st.error("API desconectada")
     st.divider()
-    st.write("API:", API_URL)
+    st.caption(f"API: {API_URL}")
     if st.button("Borrar conversacion"):
         st.session_state.historial = []
         st.session_state.memoria = {}
         st.session_state.ultima_respuesta = None
+        st.session_state.uploader_key += 1
         st.rerun()
-    st.info("No cargues imagenes con datos personales. La confianza del modelo no es certeza.")
+    st.warning(
+        "Navi es un prototipo educativo. No cargues imagenes con datos personales, "
+        "rostros, documentos o menores. La confianza del modelo no es certeza."
+    )
 
-st.title("Navi - asistente multimodal")
+st.title("🎮 Navi - asistente multimodal")
 st.caption("Chatbot de intenciones + clasificador visual + agente coordinador")
+st.info(
+    "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
+    "o identificar un producto en una foto. Escribe tu pregunta y, si quieres, adjunta una imagen."
+)
 
 tab_agente, tab_sistema = st.tabs(["Agente", "Sistema"])
 
 with tab_agente:
-    col_chat, col_image = st.columns([1.15, 1])
+    with st.form("composer", clear_on_submit=True):
+        mensaje = st.text_input(
+            "Mensaje",
+            placeholder="Ej. Cuanto cuesta este producto?",
+            label_visibility="collapsed",
+        )
+        archivo = st.file_uploader(
+            "Adjuntar imagen (JPG, JPEG o PNG, max. 5 MB)",
+            type=["jpg", "jpeg", "png"],
+            key=f"uploader_{st.session_state.uploader_key}",
+        )
+        enviar = st.form_submit_button("Enviar al agente", type="primary")
 
-    with col_chat:
-        st.subheader("Conversacion")
-        for mensaje in st.session_state.historial:
-            with st.chat_message(mensaje["rol"]):
-                st.markdown(mensaje["contenido"])
-                resultado = mensaje.get("resultado")
-                if resultado:
-                    c1, c2, c3 = st.columns(3)
-                    c1.metric("Intencion", resultado.get("intencion", "-"))
-                    c2.metric("Producto", resultado.get("producto") or "-")
-                    c3.metric("Confianza texto", f"{resultado.get('confianza_texto', 0):.0%}")
-
-        entrada = st.chat_input("Pregunta por precio, stock, horario, soporte o producto")
-        if entrada:
-            st.session_state.historial.append({"rol": "user", "contenido": entrada})
+    if enviar:
+        if archivo is not None and archivo.size > MAX_UPLOAD_MB * 1024 * 1024:
+            st.error("La imagen supera 5 MB. Carga una version mas ligera.")
+        elif not mensaje.strip() and archivo is None:
+            st.warning("Escribe una pregunta o adjunta una imagen.")
+        else:
+            texto_historial = mensaje.strip() or "Analiza esta imagen."
+            st.session_state.historial.append(
+                {"rol": "user", "contenido": texto_historial}
+            )
             with st.spinner("Navi esta pensando..."):
-                resultado, error = llamar_agente(entrada)
+                resultado, error = llamar_agente(mensaje.strip(), archivo)
             if error:
                 st.error(error)
             else:
                 mostrar_resultado(resultado)
+                st.session_state.uploader_key += 1
             st.rerun()
 
-    with col_image:
-        st.subheader("Analizar imagen")
-        archivo = st.file_uploader(
-            "JPG, JPEG o PNG (max. 5 MB)",
-            type=["jpg", "jpeg", "png"],
-        )
-        mensaje_imagen = st.text_input(
-            "Pregunta opcional sobre la imagen",
-            placeholder="Ej. Cuanto cuesta este?",
-        )
-        if archivo is not None:
-            st.image(archivo, caption="Imagen cargada", width="stretch")
-            if st.button("Enviar al agente", type="primary"):
-                st.session_state.historial.append(
-                    {
-                        "rol": "user",
-                        "contenido": mensaje_imagen or "Analiza esta imagen.",
-                    }
-                )
-                with st.spinner("Clasificando imagen..."):
-                    resultado, error = llamar_agente(mensaje_imagen, archivo)
-                if error:
-                    st.error(error)
-                else:
-                    mostrar_resultado(resultado)
-                st.rerun()
+    st.subheader("Conversacion")
+    with st.container(height=430):
+        if not st.session_state.historial:
+            st.info("Todavia no hay mensajes. Empieza con una pregunta o una imagen.")
+        for entrada in st.session_state.historial:
+            with st.chat_message(entrada["rol"]):
+                st.markdown(entrada["contenido"])
+                resultado = entrada.get("resultado")
+                if resultado:
+                    pintar_resultado(resultado)
 
     if st.session_state.ultima_respuesta:
-        resultado = st.session_state.ultima_respuesta
-        st.divider()
         st.subheader("Ultima decision del agente")
-        st.markdown(resultado.get("respuesta", ""))
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Intencion", resultado.get("intencion", "-"))
-        c2.metric("Producto", resultado.get("producto") or "-")
-        c3.metric("Texto", f"{resultado.get('confianza_texto', 0):.0%}")
-        c4.metric("Imagen", f"{resultado.get('confianza_visual', 0):.0%}")
-        with st.expander("Trazabilidad del agente"):
-            for paso in resultado.get("trace", []):
-                st.write(f"**{paso.get('paso')}:** {paso.get('detalle')}")
+        with st.container(border=True):
+            pintar_resultado(st.session_state.ultima_respuesta)
 
 with tab_sistema:
     st.subheader("Estado del servicio")
