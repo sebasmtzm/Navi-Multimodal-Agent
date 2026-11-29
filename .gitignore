@@ -1,0 +1,27 @@
+# Artefactos y datos pesados
+artifacts/
+navi_artefactos/
+*.keras
+*.h5
+*.zip
+*.pkl
+*.joblib
+
+# Secretos y configuracion local
+.env
+.streamlit/secrets.toml
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Sistema
+.DS_Store
+Thumbs.db

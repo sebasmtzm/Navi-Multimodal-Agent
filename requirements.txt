@@ -1,0 +1,14 @@
+# Base del Proyecto Final Navi.
+# Fijar versiones con pip freeze antes de desplegar.
+flask
+gunicorn
+streamlit
+requests
+numpy
+scikit-learn
+joblib
+nltk
+tensorflow
+opencv-python-headless
+pillow
+pytest
