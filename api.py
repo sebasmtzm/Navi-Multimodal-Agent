@@ -176,6 +176,11 @@ def inicio():
     )
 
 
+@app.get("/favicon.ico")
+def favicon():
+    return "", 204
+
+
 @app.get("/health")
 def health():
     return jsonify(
