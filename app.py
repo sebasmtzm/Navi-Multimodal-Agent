@@ -119,8 +119,8 @@ def pintar_resultado(resultado: dict):
 inicializar_estado()
 
 with st.sidebar:
-    st.header("Navi")
-    st.caption("Asistente virtual multimodal para tienda de videojuegos")
+    st.header("Navi - Asistente Multimodal")
+    st.caption("Tienda de videojuegos")
     if st.button("Verificar API"):
         try:
             health = api_session().get(f"{API_URL}/health", timeout=4).json()
@@ -148,8 +148,8 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Navi - asistente multimodal")
-st.caption("Chatbot de intenciones + clasificador visual + agente coordinador")
+st.title("🎮 Asistente virtual multimodal para tienda de videojuegos")
+st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
     "o identificar un producto en una foto.\n\n"
