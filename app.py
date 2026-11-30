@@ -253,10 +253,11 @@ with tab_agente:
             st.info("Todavia no hay mensajes. Empieza con una pregunta o una imagen.")
         for entrada in st.session_state.historial:
             with st.chat_message(entrada["rol"]):
-                st.markdown(entrada["contenido"])
                 resultado = entrada.get("resultado")
                 if resultado:
                     pintar_resultado(resultado, entrada.get("imagen"))
+                else:
+                    st.markdown(entrada["contenido"])
 
 with tab_metricas:
     st.subheader("Metricas de validacion")
