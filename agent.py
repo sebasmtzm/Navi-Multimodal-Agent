@@ -89,6 +89,24 @@ class AgentNavi:
             if self.catalog.es_fuera_de_dominio(mensaje) and intencion != "fuera_de_dominio":
                 intencion = "fuera_de_dominio"
                 trace.append({"paso": "guardia_dominio", "detalle": "regla de dominio aplicada"})
+            if (
+                producto_txt is None
+                and memoria.get("ultimo_producto")
+                and intencion
+                in {
+                    "consultar_precio",
+                    "consultar_stock",
+                    "soporte_tecnico",
+                    "identificar_producto",
+                }
+            ):
+                producto_txt = memoria["ultimo_producto"]
+                trace.append(
+                    {
+                        "paso": "usar_memoria",
+                        "detalle": f"producto recordado: {producto_txt}",
+                    }
+                )
         elif memoria.get("ultima_intencion") in {
             "consultar_precio", "consultar_stock", "soporte_tecnico", "identificar_producto"
         }:
@@ -214,7 +232,8 @@ class AgentNavi:
         trace: list,
     ) -> dict:
         memoria["ultima_intencion"] = intencion
-        memoria["ultimo_producto"] = producto
+        if producto is not None:
+            memoria["ultimo_producto"] = producto
         memoria["turnos"] = memoria.get("turnos", 0) + 1
         memoria.setdefault("historial", []).append(
             {
