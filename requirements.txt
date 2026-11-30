@@ -6,10 +6,10 @@ streamlit
 requests
 gdown
 numpy
-scikit-learn
+scikit-learn==1.6.1
 joblib
 nltk
-tensorflow
+tensorflow==2.21.0
 opencv-python-headless
 pillow
 pytest
