@@ -151,7 +151,7 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Asistente virtual multimodal para tienda de videojuegos")
+st.title("🎮 Asistente para tienda de videojuegos")
 st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
