@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import json
-import os
 
-import requests
 import streamlit as st
 
-try:
-    API_URL_SECRET = st.secrets.get("API_URL", "")
-except Exception:
-    API_URL_SECRET = ""
+from agent import AgentNavi
+from core.artifact_loader import ensure_artifacts
+from core.catalog import Catalog
+from core.nlp import NLPClassifier
+from core.vision import VisionClassifier
 
-API_URL = os.getenv("API_URL", API_URL_SECRET or "http://localhost:5000").rstrip("/")
 MAX_UPLOAD_MB = 5
 
 st.set_page_config(
@@ -41,9 +39,31 @@ st.markdown(
 )
 
 
-@st.cache_resource
-def api_session() -> requests.Session:
-    return requests.Session()
+@st.cache_resource(show_spinner="Cargando artefactos y modelos de Navi...")
+def cargar_agente() -> AgentNavi:
+    artefactos = ensure_artifacts()
+    config = json.loads((artefactos / "config.json").read_text(encoding="utf-8"))
+    intenciones = json.loads((artefactos / "intenciones.json").read_text(encoding="utf-8"))
+    catalogo = Catalog(artefactos / "catalogo.json")
+    nlp = NLPClassifier(
+        artefactos / "clasificador_intenciones.joblib",
+        threshold=config.get("umbral_nlp", 0.28),
+    )
+    vision = VisionClassifier(
+        artefactos / "navi_resnet50.keras",
+        artefactos / "clases_visuales.json",
+        catalogo,
+        threshold=config.get("umbral_visual", 0.55),
+    )
+    return AgentNavi(
+        nlp=nlp,
+        vision=vision,
+        catalog=catalogo,
+        umbral_nlp=config.get("umbral_nlp", 0.28),
+        umbral_visual=config.get("umbral_visual", 0.55),
+        respuestas_fallback=config.get("respuestas_fallback"),
+        intenciones=intenciones,
+    )
 
 
 def inicializar_estado():
@@ -51,7 +71,7 @@ def inicializar_estado():
         "historial": [],
         "memoria": {},
         "ultima_respuesta": None,
-        "api_ok": None,
+        "agente_ok": None,
         "uploader_key": 0,
     }
     for key, value in defaults.items():
@@ -59,33 +79,16 @@ def inicializar_estado():
 
 
 def llamar_agente(mensaje: str, archivo=None):
-    session = api_session()
-    data = {
-        "mensaje": mensaje,
-        "memoria": json.dumps(st.session_state.memoria, ensure_ascii=False),
-    }
     try:
-        if archivo is None:
-            response = session.post(
-                f"{API_URL}/agent",
-                json={"mensaje": mensaje, "memoria": st.session_state.memoria},
-                timeout=60,
-            )
-        else:
-            response = session.post(
-                f"{API_URL}/agent",
-                data=data,
-                files={"imagen": (archivo.name, archivo.getvalue(), archivo.type)},
-                timeout=90,
-            )
-        payload = response.json()
-        if not response.ok:
-            return None, payload.get("error", "La API devolvio un error.")
-        return payload, None
-    except requests.exceptions.RequestException:
-        return None, "No pude conectar con la API. Verifica que Flask y el tunel esten activos."
-    except ValueError:
-        return None, "La API devolvio una respuesta que no es JSON."
+        agente = cargar_agente()
+        image_bytes = archivo.getvalue() if archivo is not None else None
+        return agente.responder(
+            mensaje=mensaje,
+            image_bytes=image_bytes,
+            memoria=st.session_state.memoria,
+        ), None
+    except Exception as exc:
+        return None, f"No pude ejecutar el agente local: {exc}"
 
 
 def mostrar_resultado(resultado: dict):
@@ -121,20 +124,20 @@ inicializar_estado()
 with st.sidebar:
     st.header("Navi - Asistente Multimodal")
     st.caption("Tienda de videojuegos")
-    if st.button("Verificar API"):
+    if st.button("Verificar agente"):
         try:
-            health = api_session().get(f"{API_URL}/health", timeout=4).json()
-            st.session_state.api_ok = health.get("estado") == "ok"
-            st.success(f"API activa: {health.get('estado')}")
-        except requests.exceptions.RequestException:
-            st.session_state.api_ok = False
-            st.error("API fuera de linea.")
-    if st.session_state.api_ok is True:
-        st.success("API conectada")
-    elif st.session_state.api_ok is False:
-        st.error("API desconectada")
+            cargar_agente()
+            st.session_state.agente_ok = True
+            st.success("Agente listo")
+        except Exception as exc:
+            st.session_state.agente_ok = False
+            st.error(f"No se pudo cargar el agente: {exc}")
+    if st.session_state.agente_ok is True:
+        st.success("Agente local activo")
+    elif st.session_state.agente_ok is False:
+        st.error("Agente no disponible")
     st.divider()
-    st.caption(f"API: {API_URL}")
+    st.caption("Modo: local, sin API externa")
     if st.button("Borrar conversacion"):
         st.session_state.historial = []
         st.session_state.memoria = {}
@@ -148,7 +151,7 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Asistente virtual para tienda de videojuegos")
+st.title("🎮 Asistente virtual multimodal para tienda de videojuegos")
 st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
@@ -210,19 +213,22 @@ with tab_agente:
             pintar_resultado(st.session_state.ultima_respuesta)
 
 with tab_sistema:
-    st.subheader("Estado del servicio")
-    if st.button("Actualizar metricas"):
+    st.subheader("Estado del agente")
+    if st.button("Actualizar estado"):
         try:
-            health = api_session().get(f"{API_URL}/health", timeout=4).json()
-            metrics = api_session().get(f"{API_URL}/metrics", timeout=4).json()
-            st.json({"health": health, "metrics": metrics})
-        except requests.exceptions.RequestException:
-            st.error("No se pudo consultar la API.")
+            cargar_agente()
+            st.session_state.agente_ok = True
+            st.success("Agente local listo")
+        except Exception as exc:
+            st.session_state.agente_ok = False
+            st.error(f"No se pudo cargar el agente: {exc}")
     st.markdown(
         """
-        **Flujo:** Streamlit -> Flask -> agente -> NLP / vision / catalogo.
+        **Flujo:** Streamlit -> agente -> NLP / vision / catalogo.
 
         **Reglas:** el agente valida el producto en el catalogo antes de responder precio o stock.
         Las consultas fuera de dominio se derivan al equipo de tienda.
+
+        **Modo de ejecucion:** local en Streamlit Cloud; no requiere Flask ni tunel.
         """
     )
