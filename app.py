@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import streamlit as st
 
@@ -73,21 +74,55 @@ def inicializar_estado():
         "ultima_respuesta": None,
         "agente_ok": None,
         "uploader_key": 0,
+        "metricas": {
+            "turnos": 0,
+            "texto": 0,
+            "imagen": 0,
+            "errores": 0,
+            "latencias": [],
+        },
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
 
 
+def _registrar_metrica(archivo, inicio: float, error: bool = False) -> None:
+    metricas = st.session_state.metricas
+    metricas["turnos"] += 1
+    if archivo is None:
+        metricas["texto"] += 1
+    else:
+        metricas["imagen"] += 1
+    if error:
+        metricas["errores"] += 1
+        return
+    latencia = (time.perf_counter() - inicio) * 1000
+    metricas["latencias"].append(latencia)
+    metricas["latencias"] = metricas["latencias"][-100:]
+
+
+def _percentil(valores: list[float], proporcion: float) -> float:
+    if not valores:
+        return 0.0
+    ordenados = sorted(valores)
+    indice = min(len(ordenados) - 1, round((len(ordenados) - 1) * proporcion))
+    return ordenados[indice]
+
+
 def llamar_agente(mensaje: str, archivo=None):
+    inicio = time.perf_counter()
     try:
         agente = cargar_agente()
         image_bytes = archivo.getvalue() if archivo is not None else None
-        return agente.responder(
+        resultado = agente.responder(
             mensaje=mensaje,
             image_bytes=image_bytes,
             memoria=st.session_state.memoria,
-        ), None
+        )
+        _registrar_metrica(archivo, inicio)
+        return resultado, None
     except Exception as exc:
+        _registrar_metrica(archivo, inicio, error=True)
         return None, f"No pude ejecutar el agente local: {exc}"
 
 
@@ -159,7 +194,7 @@ st.info(
     "Escribe tu pregunta y, si quieres, adjunta una imagen."
 )
 
-tab_agente, tab_sistema = st.tabs(["Agente", "Sistema"])
+tab_agente, tab_metricas, tab_sistema = st.tabs(["Agente", "Metricas", "Sistema"])
 
 with tab_agente:
     with st.form("composer", clear_on_submit=True):
@@ -211,6 +246,49 @@ with tab_agente:
         st.subheader("Ultima decision del agente")
         with st.container(border=True):
             pintar_resultado(st.session_state.ultima_respuesta)
+
+with tab_metricas:
+    st.subheader("Metricas de validacion")
+    st.caption(
+        "Resultados del notebook V8. La API ya no se usa en la app de entrega; "
+        "por eso estas metricas sustituyen al panel /metrics de Flask."
+    )
+    texto_1, texto_2, texto_3, texto_4 = st.columns(4)
+    texto_1.metric("Accuracy texto", "83 %")
+    texto_2.metric("F1 ponderado", "0.84")
+    texto_3.metric("F1 macro", "0.84")
+    texto_4.metric("Validacion cruzada", "0.800 +/- 0.064")
+    st.caption("Texto: TF-IDF + Naive Bayes, 410 frases, 82 casos de prueba. F1 fuera de dominio: 0.62.")
+
+    visual_1, visual_2, visual_3, visual_4 = st.columns(4)
+    visual_1.metric("Accuracy visual", "93.10 %")
+    visual_2.metric("Precision visual", "93.68 %")
+    visual_3.metric("Recall visual", "93.10 %")
+    visual_4.metric("F1 visual", "93.10 %")
+    st.caption("Vision: ResNet50, 29 imagenes de prueba, 5 clases.")
+
+    st.divider()
+    st.subheader("Metricas de esta sesion")
+    uso = st.session_state.metricas
+    uso_1, uso_2, uso_3, uso_4 = st.columns(4)
+    uso_1.metric("Turnos", uso["turnos"])
+    uso_2.metric("Texto", uso["texto"])
+    uso_3.metric("Imagen", uso["imagen"])
+    uso_4.metric("Errores", uso["errores"])
+    latencias = uso["latencias"]
+    lat_1, lat_2 = st.columns(2)
+    lat_1.metric("Latencia p50", f"{_percentil(latencias, 0.50):.0f} ms")
+    lat_2.metric("Latencia p95", f"{_percentil(latencias, 0.95):.0f} ms")
+    st.caption("La primera latencia incluye la carga de artefactos y modelos.")
+    if st.button("Limpiar metricas de sesion"):
+        st.session_state.metricas = {
+            "turnos": 0,
+            "texto": 0,
+            "imagen": 0,
+            "errores": 0,
+            "latencias": [],
+        }
+        st.rerun()
 
 with tab_sistema:
     st.subheader("Estado del agente")
