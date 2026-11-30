@@ -90,6 +90,23 @@ class AgentNavi:
                 intencion = "fuera_de_dominio"
                 trace.append({"paso": "guardia_dominio", "detalle": "regla de dominio aplicada"})
             if (
+                producto_txt
+                and memoria.get("ultima_intencion")
+                in {
+                    "consultar_precio",
+                    "consultar_stock",
+                    "soporte_tecnico",
+                }
+                and intencion in {"identificar_producto", "desconocida"}
+            ):
+                intencion = memoria["ultima_intencion"]
+                trace.append(
+                    {
+                        "paso": "usar_memoria",
+                        "detalle": f"intencion pendiente: {intencion}",
+                    }
+                )
+            if (
                 producto_txt is None
                 and memoria.get("ultimo_producto")
                 and intencion
