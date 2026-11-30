@@ -72,6 +72,7 @@ def inicializar_estado():
         "historial": [],
         "memoria": {},
         "ultima_respuesta": None,
+        "ultima_imagen": None,
         "agente_ok": None,
         "uploader_key": 0,
         "metricas": {
@@ -126,19 +127,21 @@ def llamar_agente(mensaje: str, archivo=None):
         return None, f"No pude ejecutar el agente local: {exc}"
 
 
-def mostrar_resultado(resultado: dict):
+def mostrar_resultado(resultado: dict, imagen: bytes | None = None):
     st.session_state.ultima_respuesta = resultado
+    st.session_state.ultima_imagen = imagen
     st.session_state.memoria = resultado.get("memoria", st.session_state.memoria)
     st.session_state.historial.append(
         {
             "rol": "assistant",
             "contenido": resultado.get("respuesta", ""),
             "resultado": resultado,
+            "imagen": imagen,
         }
     )
 
 
-def pintar_resultado(resultado: dict):
+def _pintar_texto_resultado(resultado: dict):
     st.markdown(resultado.get("respuesta", ""))
     st.markdown(
         f"**Intencion:** `{resultado.get('intencion', '-')}`  \n"
@@ -152,6 +155,17 @@ def pintar_resultado(resultado: dict):
     with st.expander("Trazabilidad del agente"):
         for paso in resultado.get("trace", []):
             st.write(f"**{paso.get('paso')}:** {paso.get('detalle')}")
+
+
+def pintar_resultado(resultado: dict, imagen: bytes | None = None):
+    if imagen is None:
+        _pintar_texto_resultado(resultado)
+        return
+    columna_texto, columna_imagen = st.columns([3, 1])
+    with columna_texto:
+        _pintar_texto_resultado(resultado)
+    with columna_imagen:
+        st.image(imagen, caption="Imagen enviada", use_container_width=True)
 
 
 inicializar_estado()
@@ -177,6 +191,7 @@ with st.sidebar:
         st.session_state.historial = []
         st.session_state.memoria = {}
         st.session_state.ultima_respuesta = None
+        st.session_state.ultima_imagen = None
         st.session_state.uploader_key += 1
         st.rerun()
     st.warning(
@@ -186,7 +201,7 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Asistente para tienda de videojuegos")
+st.title("🎮 Asistente virtual multimodal para tienda de videojuegos")
 st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
@@ -227,7 +242,8 @@ with tab_agente:
             if error:
                 st.error(error)
             else:
-                mostrar_resultado(resultado)
+                imagen = archivo.getvalue() if archivo is not None else None
+                mostrar_resultado(resultado, imagen)
                 st.session_state.uploader_key += 1
             st.rerun()
 
@@ -240,12 +256,15 @@ with tab_agente:
                 st.markdown(entrada["contenido"])
                 resultado = entrada.get("resultado")
                 if resultado:
-                    pintar_resultado(resultado)
+                    pintar_resultado(resultado, entrada.get("imagen"))
 
     if st.session_state.ultima_respuesta:
         st.subheader("Ultima decision del agente")
         with st.container(border=True):
-            pintar_resultado(st.session_state.ultima_respuesta)
+            pintar_resultado(
+                st.session_state.ultima_respuesta,
+                st.session_state.ultima_imagen,
+            )
 
 with tab_metricas:
     st.subheader("Metricas de validacion")
