@@ -4,6 +4,7 @@ flask
 gunicorn
 streamlit
 requests
+gdown
 numpy
 scikit-learn
 joblib
