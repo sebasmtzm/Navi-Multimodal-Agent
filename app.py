@@ -171,7 +171,7 @@ def pintar_resultado(resultado: dict, imagen: bytes | None = None):
 inicializar_estado()
 
 with st.sidebar:
-    st.header("Navi - Asistente Multimodal")
+    st.header("🎮 Navi - Asistente Multimodal")
     st.caption("Tienda de videojuegos")
     if st.button("Verificar agente"):
         try:
@@ -201,7 +201,7 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Asistente virtual multimodal para tienda de videojuegos")
+st.title("Navi - Asistente para tienda de Videojuegos")
 st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
@@ -257,14 +257,6 @@ with tab_agente:
                 resultado = entrada.get("resultado")
                 if resultado:
                     pintar_resultado(resultado, entrada.get("imagen"))
-
-    if st.session_state.ultima_respuesta:
-        st.subheader("Ultima decision del agente")
-        with st.container(border=True):
-            pintar_resultado(
-                st.session_state.ultima_respuesta,
-                st.session_state.ultima_imagen,
-            )
 
 with tab_metricas:
     st.subheader("Metricas de validacion")
