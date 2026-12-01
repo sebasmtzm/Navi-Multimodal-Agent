@@ -4,29 +4,24 @@ Navi integra un chatbot de intenciones, un clasificador visual ResNet50 y un age
 
 ## Arquitectura
 
-Modo de entrega, sin API externa:
+La app intenta usar la API REST cuando `API_URL` está configurada y responde; si no, usa el agente local. Esto mantiene una URL pública estable y permite demostrar la integración con Flask.
 
 ```text
 Streamlit (app.py)
-  -> Agente (agent.py)
+  -> API Flask (api.py) -> Agente (agent.py)
+  -> o Agente local (agent.py)
       -> NLP (core/nlp.py)
       -> Vision (core/vision.py)
       -> Catalogo (core/catalog.py)
-  -> Artefactos (descarga publica o carpeta local)
+  -> Artefactos (solo cuando se usa el modo local)
 ```
 
-El agente se carga una sola vez con `st.cache_resource`. La memoria conversacional se conserva en la sesion de Streamlit.
-
-Modo alternativo local:
-
-```text
-Streamlit (app.py) -> API Flask (api.py) -> Agente
-```
+El agente local se carga una sola vez con `st.cache_resource`. La memoria conversacional se conserva en la sesion de Streamlit. Si la API responde, la app no descarga ni carga los artefactos locales.
 
 ## Archivos
 
-- `app.py`: interfaz Streamlit; modo de entrega sin API.
-- `api.py`: API REST Flask opcional para pruebas locales.
+- `app.py`: interfaz Streamlit; modo API con fallback local.
+- `api.py`: API REST Flask para inferencia y pruebas.
 - `agent.py`: agente hibrido y memoria.
 - `core/artifact_loader.py`: descarga y localiza los artefactos publicos.
 - `core/nlp.py`: preprocesamiento y clasificador de intenciones.
@@ -63,11 +58,11 @@ Para usar una copia local:
 export NAVI_ARTIFACTS_DIR="/content/navi_artefactos"
 ```
 
-El modelo visual no se sube a GitHub. El ZIP publico se descarga al iniciar la app.
+El modelo visual no se sube a GitHub. El ZIP público se descarga solo cuando la app usa el agente local; si `API_URL` responde, la descarga no se realiza.
 
 ## Ejecucion local
 
-Modo de entrega, sin API:
+Modo local (fallback):
 
 ```bash
 python -m venv .venv
@@ -77,20 +72,27 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-La app descarga los artefactos publicos la primera vez. Si ya tienes la carpeta local, define:
+En modo local, la app descarga los artefactos públicos la primera vez. Si ya tienes la carpeta local, define:
 
 ```bash
 set NAVI_ARTIFACTS_DIR=C:\ruta\a\navi_artefactos
 streamlit run app.py
 ```
 
-La API Flask queda como modo alternativo para pruebas de endpoints:
+Para usar la API REST, inicia Flask:
 
 ```bash
 python api.py
 ```
 
-La app de Streamlit de entrega ya no depende de esa API ni de un tunel.
+En otra terminal, configura `API_URL` antes de abrir Streamlit:
+
+```bash
+set API_URL=http://127.0.0.1:5000
+streamlit run app.py
+```
+
+Si `API_URL` no está definida o la API no responde, la app usa el agente local y descarga los artefactos. La URL pública no depende del túnel.
 
 ## Endpoints
 
@@ -131,11 +133,11 @@ Las pruebas de API requieren que los artefactos esten disponibles. Las pruebas d
 ## Despliegue
 
 - Frontend: Streamlit Community Cloud conectado al repositorio.
-- Agente: se ejecuta dentro de Streamlit; no requiere API ni tunel para la entrega.
-- Artefactos: Google Drive publico; se descargan al iniciar.
-- Secretos: no se requiere `API_URL` para la app de entrega.
-- Flask: opcional para pruebas locales y evidencia de la arquitectura.
-- Tunel Cloudflare: solo para demos temporales, nunca para la URL publica final.
+- Agente: usa la API REST si `API_URL` responde; si no, ejecuta el agente local.
+- Artefactos: Google Drive publico; se descargan solo en modo local.
+- Secretos: `API_URL` es opcional; se configura solo para la demo con Flask.
+- Flask: API REST para inferencia y evidencia de la arquitectura.
+- Tunel Cloudflare: solo para demos temporales; no es necesario para la URL publica final.
 
 ## Consideraciones
 
