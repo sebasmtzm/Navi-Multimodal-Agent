@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
+import requests
 import streamlit as st
 
 from agent import AgentNavi
@@ -13,6 +15,13 @@ from core.catalog import Catalog
 from core.nlp import NLPClassifier
 from core.vision import VisionClassifier
 
+try:
+    API_URL_SECRET = st.secrets.get("API_URL", "")
+except Exception:
+    API_URL_SECRET = ""
+
+API_URL = os.getenv("API_URL", API_URL_SECRET or "").rstrip("/")
+API_TIMEOUT = (2, 90)
 MAX_UPLOAD_MB = 5
 
 st.set_page_config(
@@ -74,6 +83,7 @@ def inicializar_estado():
         "ultima_respuesta": None,
         "ultima_imagen": None,
         "agente_ok": None,
+        "api_ok": None,
         "uploader_key": 0,
         "metricas": {
             "turnos": 0,
@@ -110,8 +120,60 @@ def _percentil(valores: list[float], proporcion: float) -> float:
     return ordenados[indice]
 
 
+def _llamar_api(mensaje: str, archivo=None):
+    if not API_URL:
+        return None, "API no configurada"
+    try:
+        if archivo is None:
+            response = requests.post(
+                f"{API_URL}/agent",
+                json={"mensaje": mensaje, "memoria": st.session_state.memoria},
+                timeout=API_TIMEOUT,
+            )
+        else:
+            response = requests.post(
+                f"{API_URL}/agent",
+                data={
+                    "mensaje": mensaje,
+                    "memoria": json.dumps(
+                        st.session_state.memoria,
+                        ensure_ascii=False,
+                    ),
+                },
+                files={
+                    "imagen": (
+                        archivo.name,
+                        archivo.getvalue(),
+                        archivo.type,
+                    )
+                },
+                timeout=API_TIMEOUT,
+            )
+        payload = response.json()
+        if not response.ok:
+            return None, payload.get("error", "La API devolvio un error.")
+        return payload, None
+    except requests.exceptions.RequestException:
+        return None, "API no disponible"
+    except ValueError:
+        return None, "La API devolvio una respuesta que no es JSON."
+
+
 def llamar_agente(mensaje: str, archivo=None):
     inicio = time.perf_counter()
+    if API_URL:
+        resultado, error = _llamar_api(mensaje, archivo)
+        if error is None:
+            resultado["modo_ejecucion"] = "api"
+            _registrar_metrica(archivo, inicio)
+            return resultado, None
+        trace_fallback = {
+            "paso": "fallback_local",
+            "detalle": f"API no disponible ({error})",
+        }
+    else:
+        trace_fallback = None
+
     try:
         agente = cargar_agente()
         image_bytes = archivo.getvalue() if archivo is not None else None
@@ -120,6 +182,9 @@ def llamar_agente(mensaje: str, archivo=None):
             image_bytes=image_bytes,
             memoria=st.session_state.memoria,
         )
+        resultado["modo_ejecucion"] = "local"
+        if trace_fallback:
+            resultado.setdefault("trace", []).insert(0, trace_fallback)
         _registrar_metrica(archivo, inicio)
         return resultado, None
     except Exception as exc:
@@ -147,10 +212,12 @@ def _pintar_texto_resultado(resultado: dict):
         f"**Intencion:** `{resultado.get('intencion', '-')}`  \n"
         f"**Producto:** `{resultado.get('producto') or '-'}`"
     )
+    modo = resultado.get("modo_ejecucion", "local")
     st.caption(
         f"Confianza texto: {resultado.get('confianza_texto', 0):.0%} | "
         f"Confianza imagen: {resultado.get('confianza_visual', 0):.0%} | "
-        f"Fuente: {resultado.get('fuente_producto', '-')}"
+        f"Fuente: {resultado.get('fuente_producto', '-')} | "
+        f"Modo: {modo.upper()}"
     )
     with st.expander("Trazabilidad del agente"):
         for paso in resultado.get("trace", []):
@@ -173,20 +240,42 @@ inicializar_estado()
 with st.sidebar:
     st.header("Navi - Asistente Multimodal")
     st.caption("Tienda de videojuegos")
-    if st.button("Verificar agente"):
-        try:
-            cargar_agente()
-            st.session_state.agente_ok = True
-            st.success("Agente listo")
-        except Exception as exc:
-            st.session_state.agente_ok = False
-            st.error(f"No se pudo cargar el agente: {exc}")
-    if st.session_state.agente_ok is True:
-        st.success("Agente local activo")
-    elif st.session_state.agente_ok is False:
-        st.error("Agente no disponible")
+    if API_URL:
+        st.caption("API REST configurada")
+        if st.button("Verificar API"):
+            try:
+                health = requests.get(
+                    f"{API_URL}/health",
+                    timeout=(2, 4),
+                ).json()
+                st.session_state.api_ok = health.get("estado") == "ok"
+                if st.session_state.api_ok:
+                    st.success("API REST activa")
+                else:
+                    st.warning("La API respondio sin estado ok.")
+            except requests.exceptions.RequestException:
+                st.session_state.api_ok = False
+                st.warning("API no disponible; se usara el agente local.")
+        if st.session_state.api_ok is True:
+            st.success("Modo API REST")
+        elif st.session_state.api_ok is False:
+            st.warning("Fallback: agente local")
+        st.caption("Si la API falla, la app continua en modo local.")
+    else:
+        if st.button("Verificar agente"):
+            try:
+                cargar_agente()
+                st.session_state.agente_ok = True
+                st.success("Agente listo")
+            except Exception as exc:
+                st.session_state.agente_ok = False
+                st.error(f"No se pudo cargar el agente: {exc}")
+        if st.session_state.agente_ok is True:
+            st.success("Agente local activo")
+        elif st.session_state.agente_ok is False:
+            st.error("Agente no disponible")
+        st.caption("Modo: local")
     st.divider()
-    st.caption("Modo: local, sin API externa")
     if st.button("Borrar conversacion"):
         st.session_state.historial = []
         st.session_state.memoria = {}
@@ -201,7 +290,7 @@ with st.sidebar:
         "consulta a una persona."
     )
 
-st.title("🎮 Navi - Asistente para tienda de Videojuegos")
+st.title("Navi - Asistente para tienda de Videojuegos")
 st.caption("Navi - Chatbot de intenciones + clasificador visual + agente coordinador")
 st.info(
     "Hola, soy Navi. Puedo consultar precios, existencias y horario, darte soporte tecnico "
@@ -262,8 +351,8 @@ with tab_agente:
 with tab_metricas:
     st.subheader("Metricas de validacion")
     st.caption(
-        "Resultados del notebook V8. La API ya no se usa en la app de entrega; "
-        "por eso estas metricas sustituyen al panel /metrics de Flask."
+        "Resultados del notebook V8. La app usa API REST si esta disponible; "
+        "si no, ejecuta el agente local y muestra las mismas metricas de sesion."
     )
     texto_1, texto_2, texto_3, texto_4 = st.columns(4)
     texto_1.metric("Accuracy texto", "83 %")
@@ -304,21 +393,35 @@ with tab_metricas:
 
 with tab_sistema:
     st.subheader("Estado del agente")
-    if st.button("Actualizar estado"):
-        try:
-            cargar_agente()
-            st.session_state.agente_ok = True
-            st.success("Agente local listo")
-        except Exception as exc:
-            st.session_state.agente_ok = False
-            st.error(f"No se pudo cargar el agente: {exc}")
+    if API_URL:
+        if st.button("Verificar API"):
+            try:
+                health = requests.get(
+                    f"{API_URL}/health",
+                    timeout=(2, 4),
+                ).json()
+                st.session_state.api_ok = health.get("estado") == "ok"
+                st.success(f"API REST: {health.get('estado')}")
+            except requests.exceptions.RequestException:
+                st.session_state.api_ok = False
+                st.warning("API no disponible; la app usara el agente local.")
+        st.caption("La API se consulta primero; el agente local queda como respaldo.")
+    else:
+        if st.button("Actualizar estado"):
+            try:
+                cargar_agente()
+                st.session_state.agente_ok = True
+                st.success("Agente local listo")
+            except Exception as exc:
+                st.session_state.agente_ok = False
+                st.error(f"No se pudo cargar el agente: {exc}")
     st.markdown(
         """
-        **Flujo:** Streamlit -> agente -> NLP / vision / catalogo.
+        **Flujo:** Streamlit -> API REST (si esta disponible) -> agente -> NLP / vision / catalogo.
 
         **Reglas:** el agente valida el producto en el catalogo antes de responder precio o stock.
         Las consultas fuera de dominio se derivan al equipo de tienda.
 
-        **Modo de ejecucion:** local en Streamlit Cloud; no requiere Flask ni tunel.
+        **Modo de ejecucion:** API REST con fallback local. La URL publica no depende del tunel.
         """
     )
