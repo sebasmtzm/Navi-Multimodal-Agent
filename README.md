@@ -169,6 +169,5 @@ Versión final de Navi:
 - API REST opcional con Flask.
 - Fallback local para conservar la URL pública.
 - Artefactos descargados desde el enlace del proyecto.
-- Pruebas funcionales y documentación del proyecto.
 
 El documento, las capturas y el video de demostración se entregan por separado.
